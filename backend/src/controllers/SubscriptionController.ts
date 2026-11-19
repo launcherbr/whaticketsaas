@@ -23,6 +23,15 @@ import { renewCompanyAfterPayment } from "../services/InvoicesService/CompanyInv
 
 const app = express();
 
+const amountsMatch = (paidAmount: unknown, invoiceAmount: unknown): boolean => {
+  const paid = Number(paidAmount);
+  const invoice = Number(invoiceAmount);
+
+  return Number.isFinite(paid) &&
+    Number.isFinite(invoice) &&
+    Math.abs(paid - invoice) < 0.01;
+};
+
 const getRequestRawBody = (req: Request): string => {
   const raw = (req as any).rawBody;
   if (typeof raw === "string") {
@@ -416,7 +425,7 @@ export const createSubscription = async (
   const { companyId, id: userId } = req.user;
 
   const schema = Yup.object().shape({
-    price: Yup.string().required(),
+    price: Yup.mixed().notRequired(),
     users: Yup.string().required(),
     connections: Yup.string().required()
   });
@@ -429,7 +438,6 @@ export const createSubscription = async (
     firstName,
     lastName,
     email,
-    price,
     users,
     connections,
     invoiceId
@@ -439,6 +447,11 @@ export const createSubscription = async (
 
   if (!invoice || invoice.companyId !== companyId) {
     throw new AppError("Fatura não encontrada.", 404);
+  }
+
+  const chargedAmount = Number(invoice.value);
+  if (!Number.isFinite(chargedAmount) || chargedAmount <= 0) {
+    throw new AppError("Valor da fatura inválido.", 400);
   }
 
   let payerEmail = email;
@@ -458,7 +471,7 @@ export const createSubscription = async (
 
     const payment = await MercadoPagoService.createPixPayment({
       companyId,
-      amount: Number(price),
+      amount: chargedAmount,
       description: `Plano ${connections} conexões / ${users} usuários`,
       invoiceId,
       payerEmail,
@@ -478,7 +491,7 @@ export const createSubscription = async (
     return res.json({
       provider: "mercadopago",
       valor: {
-        original: Number(price)
+        original: chargedAmount
       },
       qrcode: {
         qrcode: payment.pixCopyPaste,
@@ -500,7 +513,7 @@ export const createSubscription = async (
       expiracao: 3600
     },
     valor: {
-      original: Number(price)
+      original: chargedAmount
         .toLocaleString("pt-br", { minimumFractionDigits: 2 })
         .replace(",", ".")
     },
@@ -908,6 +921,17 @@ export const webhook = async (
     );
 
     if (isPaymentApproved) {
+      if (!amountsMatch(payment.transaction_amount, invoice.value)) {
+        logger.warn({
+          message: "Pagamento Mercado Pago com valor divergente da fatura.",
+          paymentId,
+          invoiceId: invoice.id,
+          paidAmount: payment.transaction_amount,
+          invoiceAmount: invoice.value
+        });
+        return res.json({ ok: true });
+      }
+
       const company = await Company.findByPk(invoice.companyId);
 
       if (company) {
@@ -1034,6 +1058,22 @@ export const webhook = async (
             message: "Webhook Gerencianet ignorado: fatura já processada.",
             invoiceId: invoice.id,
             pixTxid: pix.txid
+          });
+          continue;
+        }
+
+        const paidAmount =
+          detail.valor?.original ??
+          detail.valor?.total ??
+          pix.valor;
+
+        if (!amountsMatch(paidAmount, invoice.value)) {
+          logger.warn({
+            message: "Pagamento Gerencianet com valor divergente da fatura.",
+            invoiceId: invoice.id,
+            pixTxid: pix.txid,
+            paidAmount,
+            invoiceAmount: invoice.value
           });
           continue;
         }

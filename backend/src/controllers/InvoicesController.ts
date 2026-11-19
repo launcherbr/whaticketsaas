@@ -13,6 +13,7 @@ import FindAllInvoiceService from "../services/InvoicesService/FindAllInvoiceSer
 import ListInvoicesServices from "../services/InvoicesService/ListInvoicesServices";
 import ShowInvoceService from "../services/InvoicesService/ShowInvoiceService";
 import UpdateInvoiceService from "../services/InvoicesService/UpdateInvoiceService";
+import User from "../models/User";
 
 type IndexQuery = {
   searchParam: string;
@@ -35,10 +36,14 @@ type UpdateInvoiceData = {
 
 export const index = async (req: Request, res: Response): Promise<Response> => {
   const { searchParam, pageNumber } = req.query as IndexQuery;
+  const { companyId } = req.user;
+  const user = await User.findByPk(req.user.id);
+  const canViewAllCompanies = Boolean(user?.super);
 
   const { invoices, count, hasMore } = await ListInvoicesServices({
     searchParam,
-    pageNumber
+    pageNumber,
+    companyId: canViewAllCompanies ? undefined : companyId
   });
 
   return res.json({ invoices, count, hasMore });
@@ -46,8 +51,13 @@ export const index = async (req: Request, res: Response): Promise<Response> => {
 
 export const show = async (req: Request, res: Response): Promise<Response> => {
   const { Invoiceid } = req.params;
+  const { companyId } = req.user;
+  const user = await User.findByPk(req.user.id);
 
-  const invoice = await ShowInvoceService(Invoiceid);
+  const invoice = await ShowInvoceService(
+    Invoiceid,
+    user?.super ? undefined : companyId
+  );
 
   return res.status(200).json(invoice);
 };
@@ -64,10 +74,12 @@ export const update = async (
   req: Request,
   res: Response
 ): Promise<Response> => {
+  const { id } = req.params;
   const InvoiceData: UpdateInvoiceData = req.body;
+  const user = await User.findByPk(req.user.id);
 
   const schema = Yup.object().shape({
-    name: Yup.string()
+    status: Yup.string().required().oneOf(["open", "cancelled"])
   });
 
   try {
@@ -76,12 +88,12 @@ export const update = async (
     throw new AppError(err.message);
   }
 
-  const { id, status } = InvoiceData;
+  const { status } = InvoiceData;
 
   const plan = await UpdateInvoiceService({
     id,
     status,
-
+    companyId: user?.super ? undefined : req.user.companyId
   });
 
   // const io = getIO();

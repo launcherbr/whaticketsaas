@@ -1,7 +1,7 @@
 {
   "name": "frontend",
-  "version": "7.0.0",
-  "versionSystem": "v7.0.0",
+  "version": "7.0.1",
+  "versionSystem": "v7.0.1",
   "nomeEmpresa": "Whaticket",
   "private": true,
   "dependencies": {
