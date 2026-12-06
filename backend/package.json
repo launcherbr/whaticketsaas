@@ -18,7 +18,7 @@
     "lint": "eslint src/**/*.ts",
     "fix:permissions": "ts-node src/utils/fixPermissions.ts"
   },
-  "author": "",
+  "author": "Launcher Tech",
   "license": "MIT",
   "dependencies": {
     "@adiwajshing/keyed-db": "^0.2.4",
